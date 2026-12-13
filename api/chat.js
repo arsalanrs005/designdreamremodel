@@ -1,3 +1,9 @@
+import {
+  assertChatAuthorized,
+  checkChatRateLimit,
+  corsOriginForRequest,
+} from '../lib/chat-guard.js';
+
 const HAVELA_KNOWLEDGE = `
 You are the on-site assistant for Havela Renovation Group (virtual showroom remodeling, Metro Atlanta).
 
@@ -80,13 +86,26 @@ function parseMessages(raw) {
 }
 
 export default async function handler(req, res) {
-  res.setHeader('Access-Control-Allow-Origin', '*');
+  const corsOrigin = corsOriginForRequest(req);
+  res.setHeader('Access-Control-Allow-Origin', corsOrigin || 'null');
+  res.setHeader('Vary', 'Origin');
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  res.setHeader(
+    'Access-Control-Allow-Headers',
+    'Content-Type, x-chat-api-secret',
+  );
 
   if (req.method === 'OPTIONS') return res.status(200).end();
   if (req.method !== 'POST') {
     return json(res, 405, { ok: false, error: 'Method not allowed' });
+  }
+
+  try {
+    assertChatAuthorized(req);
+    checkChatRateLimit(req);
+  } catch (guardErr) {
+    const status = guardErr.status || 403;
+    return json(res, status, { ok: false, error: guardErr.message });
   }
 
   const apiKey = process.env.OPENAI_API_KEY;
